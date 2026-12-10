@@ -2,7 +2,7 @@
 
 import { BookOpen, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createClient } from '@/lib/supabase/client'
 
 const emptySubscribe = () => () => {}
@@ -13,12 +13,17 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [redirecting, setRedirecting] = useState(false)
   const isMounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
     () => false
   )
   const router = useRouter()
+
+  useEffect(() => {
+    router.prefetch('/')
+  }, [router])
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -34,14 +39,14 @@ export default function LoginPage() {
 
       if (authError) {
         setError('Email atau password salah: ' + authError.message)
+        setLoading(false)
         return
       }
 
-      router.push('/')
-      router.refresh()
+      setRedirecting(true)
+      router.replace('/')
     } catch {
       setError('Terjadi kesalahan saat menghubungkan ke server.')
-    } finally {
       setLoading(false)
     }
   }
@@ -125,11 +130,17 @@ export default function LoginPage() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || redirecting}
               className="w-full inline-flex items-center justify-center gap-2 bg-[#10B981] hover:bg-[#059669] disabled:opacity-60 text-white font-semibold text-sm py-2.5 rounded-xl transition cursor-pointer mt-2"
             >
-              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              {loading ? 'Memverifikasi...' : 'Masuk ke Portal'}
+              {(loading || redirecting) && (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              )}
+              {redirecting
+                ? 'Membuka Dashboard...'
+                : loading
+                  ? 'Memverifikasi...'
+                  : 'Masuk ke Portal'}
             </button>
           </form>
         ) : (

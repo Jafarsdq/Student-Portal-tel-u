@@ -32,19 +32,32 @@ export async function proxy(request: NextRequest) {
     }
   )
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const hasAuthCookie = request.cookies
+    .getAll()
+    .some((cookie) => cookie.name.startsWith('sb-'))
+
+  let isAuthenticated = false
+  if (hasAuthCookie) {
+    const { data } = await supabase.auth.getClaims()
+    if (data?.claims?.sub) {
+      isAuthenticated = true
+    } else {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+      isAuthenticated = Boolean(user)
+    }
+  }
 
   const isLoginRoute = request.nextUrl.pathname.startsWith('/login')
 
-  if (!user && !isLoginRoute) {
+  if (!isAuthenticated && !isLoginRoute) {
     const loginUrl = request.nextUrl.clone()
     loginUrl.pathname = '/login'
     return NextResponse.redirect(loginUrl)
   }
 
-  if (user && isLoginRoute) {
+  if (isAuthenticated && isLoginRoute) {
     const homeUrl = request.nextUrl.clone()
     homeUrl.pathname = '/'
     return NextResponse.redirect(homeUrl)

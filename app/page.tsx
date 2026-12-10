@@ -13,16 +13,33 @@ async function PortalDataLoader() {
   await connection()
   const serverNowMs = getRequestTimestamp()
   const supabase = await createServerSupabaseClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
 
-  if (!user) {
+  let userId: string | null = null
+  let userEmail = ''
+
+  const { data: claimsData } = await supabase.auth.getClaims()
+  if (claimsData?.claims?.sub) {
+    userId = claimsData.claims.sub
+    userEmail =
+      typeof claimsData.claims.email === 'string'
+        ? claimsData.claims.email
+        : ''
+  } else {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    if (user) {
+      userId = user.id
+      userEmail = user.email ?? ''
+    }
+  }
+
+  if (!userId) {
     redirect('/login')
   }
 
   const [profileRes, tasksRes, notifsRes, readsRes] = await Promise.all([
-    supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+    supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
     supabase
       .from('tasks')
       .select('*')
@@ -36,7 +53,7 @@ async function PortalDataLoader() {
     supabase
       .from('notification_reads')
       .select('notification_id')
-      .eq('user_id', user.id),
+      .eq('user_id', userId),
   ])
 
   const dbError =
@@ -51,8 +68,8 @@ async function PortalDataLoader() {
 
   return (
     <StudentPortalDashboard
-      userId={user.id}
-      userEmail={user.email ?? ''}
+      userId={userId}
+      userEmail={userEmail}
       serverNowMs={serverNowMs}
       initialProfile={(profileRes.data as Profile | null) ?? null}
       initialTasks={(tasksRes.data as TaskItem[] | null) ?? []}
