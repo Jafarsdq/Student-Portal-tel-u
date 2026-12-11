@@ -1,6 +1,6 @@
 'use client'
 
-import { BookOpen, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react'
+import { BookOpen, Eye, EyeOff, Info, Loader2, Lock, Mail } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createClient } from '@/lib/supabase/client'
@@ -14,6 +14,7 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [redirecting, setRedirecting] = useState(false)
+  const [activeEmail, setActiveEmail] = useState<string | null>(null)
   const isMounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -23,7 +24,17 @@ export default function LoginPage() {
 
   useEffect(() => {
     router.prefetch('/')
+    const supabase = createClient()
+    void supabase.auth.getSession().then(({ data }) => {
+      setActiveEmail(data.session?.user?.email ?? null)
+    })
   }, [router])
+
+  const handleLogoutCurrent = async () => {
+    const supabase = createClient()
+    await supabase.auth.signOut()
+    setActiveEmail(null)
+  }
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -66,6 +77,36 @@ export default function LoginPage() {
 
         {isMounted ? (
           <form onSubmit={handleLogin} className="space-y-4">
+            {activeEmail && !redirecting && (
+              <div className="rounded-xl border border-sky-200 bg-sky-50/80 p-3.5 text-xs text-sky-900 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                  <p className="leading-relaxed">
+                    Browser ini sedang login sebagai{' '}
+                    <strong className="break-all">{activeEmail}</strong>. Untuk
+                    membuka Admin &amp; Mahasiswa bersamaan, gunakan jendela{' '}
+                    <strong>Incognito</strong> atau profil browser lain.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => router.replace('/')}
+                    className="flex-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold py-1.5 px-3 transition cursor-pointer"
+                  >
+                    Buka Dashboard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogoutCurrent()}
+                    className="rounded-lg border border-sky-200 bg-white hover:bg-sky-100 text-sky-700 font-semibold py-1.5 px-3 transition cursor-pointer"
+                  >
+                    Keluar
+                  </button>
+                </div>
+              </div>
+            )}
+
             {error && (
               <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-3.5 py-2.5 rounded-xl">
                 {error}

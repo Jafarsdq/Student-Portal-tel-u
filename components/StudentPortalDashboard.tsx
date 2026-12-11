@@ -165,6 +165,24 @@ export function StudentPortalDashboard({
     }
   }, [userId])
 
+  // Subscribe to auth changes across tabs so stale role UI never persists
+  useEffect(() => {
+    const supabase = createClient()
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        router.replace('/login')
+      } else if (session?.user?.id && session.user.id !== userId) {
+        window.location.reload()
+      }
+    })
+
+    return () => {
+      subscription.unsubscribe()
+    }
+  }, [router, userId])
+
   // Subscribe to Supabase Realtime for instant task & notification alerts
   useEffect(() => {
     const supabase = createClient()

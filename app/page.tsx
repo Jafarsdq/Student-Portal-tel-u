@@ -68,6 +68,7 @@ async function PortalDataLoader() {
 
   return (
     <StudentPortalDashboard
+      key={userId}
       userId={userId}
       userEmail={userEmail}
       serverNowMs={serverNowMs}
