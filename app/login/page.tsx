@@ -37,6 +37,7 @@ export default function LoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (loading || redirecting) return
     setError('')
     setLoading(true)
 
@@ -51,7 +52,14 @@ export default function LoginPage() {
       })
 
       if (authError) {
-        setError('Email atau password salah: ' + authError.message)
+        const lower = authError.message.toLowerCase()
+        if (lower.includes('rate limit') || lower.includes('too many')) {
+          setError(
+            'Server login sedang padat (rate limit). Tunggu beberapa detik lalu coba lagi.'
+          )
+        } else {
+          setError('Email atau password salah: ' + authError.message)
+        }
         setLoading(false)
         return
       }
@@ -62,7 +70,7 @@ export default function LoginPage() {
         router.refresh()
       }
     } catch {
-      setError('Terjadi kesalahan saat menghubungkan ke server.')
+      setError('Koneksi ke server sedang sibuk. Silakan coba lagi.')
       setLoading(false)
     }
   }

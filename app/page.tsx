@@ -39,21 +39,31 @@ async function PortalDataLoader() {
   }
 
   const [profileRes, tasksRes, notifsRes, readsRes] = await Promise.all([
-    supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+    supabase
+      .from('profiles')
+      .select('id,email,full_name,nim_or_nidn,role,avatar_url')
+      .eq('id', userId)
+      .maybeSingle(),
     supabase
       .from('tasks')
-      .select('*')
+      .select(
+        'id,title,course_name,course_code,lecturer_name,description,task_type,class_status,meeting_link,venue,scheduled_date,time_range,deadline,created_by,created_at,updated_at'
+      )
       .order('scheduled_date', { ascending: true, nullsFirst: false })
-      .order('created_at', { ascending: false }),
+      .order('created_at', { ascending: false })
+      .limit(100),
     supabase
       .from('notifications')
-      .select('*')
+      .select(
+        'id,title,message,type,course_code,meeting_link,task_id,created_by,created_at'
+      )
       .order('created_at', { ascending: false })
-      .limit(50),
+      .limit(40),
     supabase
       .from('notification_reads')
       .select('notification_id')
-      .eq('user_id', userId),
+      .eq('user_id', userId)
+      .limit(100),
   ])
 
   const dbError =

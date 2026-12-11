@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type {
   NotificationItem,
@@ -64,6 +64,25 @@ interface StudentPortalDashboardProps {
   initialDbError: string | null
 }
 
+function sortTasks(list: TaskItem[]): TaskItem[] {
+  return [...list].sort((a, b) => {
+    if (a.scheduled_date && b.scheduled_date) {
+      const cmp = a.scheduled_date.localeCompare(b.scheduled_date)
+      if (cmp !== 0) return cmp
+    } else if (a.scheduled_date) {
+      return -1
+    } else if (b.scheduled_date) {
+      return 1
+    }
+    return b.created_at.localeCompare(a.created_at)
+  })
+}
+
+const TASK_COLUMNS =
+  'id,title,course_name,course_code,lecturer_name,description,task_type,class_status,meeting_link,venue,scheduled_date,time_range,deadline,created_by,created_at,updated_at'
+const NOTIF_COLUMNS =
+  'id,title,message,type,course_code,meeting_link,task_id,created_by,created_at'
+
 export function StudentPortalDashboard({
   userId,
   userEmail,
@@ -96,6 +115,7 @@ export function StudentPortalDashboard({
     body: string
   } | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const inFlightRefreshRef = useRef<Promise<void> | null>(null)
 
   // Modals
   const [taskModalOpen, setTaskModalOpen] = useState(false)
@@ -129,40 +149,54 @@ export function StudentPortalDashboard({
   }, [])
 
   const refreshData = useCallback(async () => {
-    const supabase = createClient()
-    const [tasksRes, notifsRes, readsRes] = await Promise.all([
-      supabase
-        .from('tasks')
-        .select('*')
-        .order('scheduled_date', { ascending: true, nullsFirst: false })
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('notifications')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(50),
-      supabase
-        .from('notification_reads')
-        .select('notification_id')
-        .eq('user_id', userId),
-    ])
+    if (inFlightRefreshRef.current) {
+      return inFlightRefreshRef.current
+    }
 
-    if (tasksRes.error) {
-      setDbError(tasksRes.error.message)
-    } else if (notifsRes.error) {
-      setDbError(notifsRes.error.message)
-    } else {
-      setDbError(null)
-      setTasks((tasksRes.data ?? []) as TaskItem[])
-      setNotifications((notifsRes.data ?? []) as NotificationItem[])
-      if (!readsRes.error && readsRes.data) {
-        setReadNotifIds(
-          readsRes.data.map(
-            (row: { notification_id: string }) => row.notification_id
+    const run = async () => {
+      const supabase = createClient()
+      const [tasksRes, notifsRes, readsRes] = await Promise.all([
+        supabase
+          .from('tasks')
+          .select(TASK_COLUMNS)
+          .order('scheduled_date', { ascending: true, nullsFirst: false })
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabase
+          .from('notifications')
+          .select(NOTIF_COLUMNS)
+          .order('created_at', { ascending: false })
+          .limit(40),
+        supabase
+          .from('notification_reads')
+          .select('notification_id')
+          .eq('user_id', userId)
+          .limit(100),
+      ])
+
+      if (tasksRes.error) {
+        setDbError(tasksRes.error.message)
+      } else if (notifsRes.error) {
+        setDbError(notifsRes.error.message)
+      } else {
+        setDbError(null)
+        setTasks((tasksRes.data ?? []) as TaskItem[])
+        setNotifications((notifsRes.data ?? []) as NotificationItem[])
+        if (!readsRes.error && readsRes.data) {
+          setReadNotifIds(
+            readsRes.data.map(
+              (row: { notification_id: string }) => row.notification_id
+            )
           )
-        )
+        }
       }
     }
+
+    const promise = run().finally(() => {
+      inFlightRefreshRef.current = null
+    })
+    inFlightRefreshRef.current = promise
+    return promise
   }, [userId])
 
   // Subscribe to auth changes across tabs so stale role UI never persists
@@ -192,7 +226,7 @@ export function StudentPortalDashboard({
     }
   }, [router, userId])
 
-  // Subscribe to Supabase Realtime for instant task & notification alerts
+  // Subscribe to Supabase Realtime and patch local state directly (avoids N-user query storms)
   useEffect(() => {
     const supabase = createClient()
     const channel = supabase
@@ -200,26 +234,57 @@ export function StudentPortalDashboard({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'tasks' },
-        () => {
-          void refreshData()
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'notifications' },
         (payload) => {
-          const item = payload.new as NotificationItem
-          void refreshData()
-          if (item?.title) {
-            showToast(item.title, item.message)
+          if (
+            payload.eventType === 'INSERT' ||
+            payload.eventType === 'UPDATE'
+          ) {
+            const incoming = payload.new as TaskItem
+            if (!incoming?.id) return
+            setTasks((prev) =>
+              sortTasks([
+                incoming,
+                ...prev.filter((item) => item.id !== incoming.id),
+              ]).slice(0, 100)
+            )
+          } else if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as { id?: string } | null)?.id
+            if (oldId) {
+              setTasks((prev) => prev.filter((item) => item.id !== oldId))
+            }
           }
         }
       )
       .on(
         'postgres_changes',
-        { event: 'DELETE', schema: 'public', table: 'notifications' },
-        () => {
-          void refreshData()
+        { event: '*', schema: 'public', table: 'notifications' },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const incoming = payload.new as NotificationItem
+            if (!incoming?.id) return
+            setNotifications((prev) =>
+              [
+                incoming,
+                ...prev.filter((item) => item.id !== incoming.id),
+              ].slice(0, 40)
+            )
+            if (incoming.title) {
+              showToast(incoming.title, incoming.message)
+            }
+          } else if (payload.eventType === 'UPDATE') {
+            const incoming = payload.new as NotificationItem
+            if (!incoming?.id) return
+            setNotifications((prev) =>
+              prev.map((item) => (item.id === incoming.id ? incoming : item))
+            )
+          } else if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as { id?: string } | null)?.id
+            if (oldId) {
+              setNotifications((prev) =>
+                prev.filter((item) => item.id !== oldId)
+              )
+            }
+          }
         }
       )
       .subscribe()
@@ -227,7 +292,7 @@ export function StudentPortalDashboard({
     return () => {
       void supabase.removeChannel(channel)
     }
-  }, [refreshData, showToast])
+  }, [showToast])
 
   const readSet = useMemo(() => new Set(readNotifIds), [readNotifIds])
   const unreadNotifications = useMemo(
