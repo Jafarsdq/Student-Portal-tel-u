@@ -23,16 +23,15 @@ export default function LoginPage() {
   const router = useRouter()
 
   useEffect(() => {
-    router.prefetch('/')
     const supabase = createClient()
     void supabase.auth.getSession().then(({ data }) => {
       setActiveEmail(data.session?.user?.email ?? null)
     })
-  }, [router])
+  }, [])
 
   const handleLogoutCurrent = async () => {
     const supabase = createClient()
-    await supabase.auth.signOut()
+    await supabase.auth.signOut({ scope: 'local' })
     setActiveEmail(null)
   }
 
@@ -43,6 +42,9 @@ export default function LoginPage() {
 
     try {
       const supabase = createClient()
+      if (activeEmail) {
+        await supabase.auth.signOut({ scope: 'local' })
+      }
       const { error: authError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
@@ -56,6 +58,9 @@ export default function LoginPage() {
 
       setRedirecting(true)
       router.replace('/')
+      if (activeEmail) {
+        router.refresh()
+      }
     } catch {
       setError('Terjadi kesalahan saat menghubungkan ke server.')
       setLoading(false)
